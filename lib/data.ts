@@ -156,7 +156,8 @@ export const KBANK_RANGES: [string, string][] = [
   // across the gap — only the three page-2 rows of 16 Nov are missing.
   ['2026-11-17', '2026-11-22'],
   // opens at 1,125.09, not the 108.09 that 22 Nov closed on — 23–30 Nov is missing.
-  ['2026-12-01', '2026-12-09'],
+  // 10 Dec opens on 9 Dec's closing (133.13), so the two run on unbroken.
+  ['2026-12-01', '2026-12-22'],
 ];
 
 // UOB card statements run continuously over this window.
