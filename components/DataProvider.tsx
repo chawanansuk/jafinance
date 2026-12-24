@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'r
 import { materialize, baseTransactions, allMonths, dropBaseDuplicates } from '@/lib/data';
 import { aggregateByMonth, defaultMonth } from '@/lib/analytics';
 import { repairChannelNoiseCategories } from '@/lib/autocat';
+import { migrateOverrides, migrateRules } from '@/lib/renames';
 import { useLocalStorage, KEYS } from '@/lib/storage';
 import { EMPTY_BUDGET } from '@/lib/budget';
 import type { Transaction, UserOverrides, BudgetState, RulesState, MerchantRule, Settings, Statement } from '@/lib/types';
@@ -71,6 +72,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (changed > 0) setImported(rows);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
+
+  // Follow renames in the seed data (idempotent): a corrected merchant name
+  // changes the row's id and the key its rule is stored under, so move what
+  // the user saved to the new keys. Watches the stores themselves, not just
+  // hydration, so a restored backup from before a rename is carried over too.
+  useEffect(() => {
+    if (!hydrated) return;
+    const o = migrateOverrides(overrides);
+    if (o.changed) setOverrides(o.value);
+    const r = migrateRules(rules);
+    if (r.changed) setRules(r.value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, overrides, rules]);
 
   const txns = useMemo(
     () => materialize(base, imported, overrides, rules),

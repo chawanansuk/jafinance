@@ -24,6 +24,8 @@ import { detectBank, parseStatement } from '@/lib/pdf/statement';
 import { parseReceiptText } from '@/lib/ocr/receipt';
 import { adaptiveThreshold } from '@/lib/ocr/extract';
 import { categoryGroup } from '@/lib/categories';
+import { migrateOverrides, migrateRules } from '@/lib/renames';
+import renames from '@/data/renames.json';
 import {
   median, merchantStats, frequentMerchants, searchMerchants, findPossibleDuplicate,
   amountSteps, quickDates, toISODate, toHHMM,
@@ -844,6 +846,51 @@ console.log('\n── receipt OCR parser ──');
   const r = parseReceiptText('Shell\nTAX ID 0123456789012\nโทร 021234567\nยอดชำระ 1,130.00\n2026');
   ok('receipt: ignores long digit runs', r.amount === 1130);
   ok('receipt: fuel category', r.category === 'น้ำมัน/ปั๊ม');
+}
+
+// ── renames: saved choices follow corrected names ──────────────────────────
+{
+  const base = baseTransactions();
+  const liveIds = new Set(base.map((t) => t.id));
+  const liveMerchants = new Set(base.map((t) => t.merchant));
+  const ids: Record<string, string> = renames.ids;
+  const merchants: Record<string, string> = renames.merchants;
+  ok('renames: every id target is a live row', Object.values(ids).every((id) => liveIds.has(id)));
+  ok('renames: no live id is renamed away', Object.keys(ids).every((id) => !liveIds.has(id)));
+  ok('renames: every merchant target is live', Object.values(merchants).every((m) => liveMerchants.has(m)));
+  ok('renames: no live merchant is renamed away', Object.keys(merchants).every((m) => !liveMerchants.has(m)));
+
+  // 2 Dec 2026 deposit, as it was stored before the name was corrected
+  const row = base.find((t) => t.date === '2026-12-02' && t.time === '13:11' && t.direction === 'in')!;
+  const oldId = makeId({ ...row, merchant: 'รับโอน SCB ชวมันท์ สุรพรรษ', desc: 'รับโอน SCB X5730 นาย ชวมันท์ สุรพรรษ' });
+  ok('renames: corrected row has a new id', oldId !== row.id && row.merchant === 'รับโอน SCB ชวนันท์ สุขพรชัย');
+  ok('renames: old id leads to the row', ids[oldId] === row.id);
+
+  const moved = migrateOverrides({ categoryById: { [oldId]: 'ธุรกิจ/บริการ', keep: 'x' }, realIncomeById: { [oldId]: true } });
+  ok('renames: override moves to the new id', moved.changed && moved.value.categoryById[row.id] === 'ธุรกิจ/บริการ' && !(oldId in moved.value.categoryById));
+  ok('renames: unrelated overrides untouched', moved.value.categoryById.keep === 'x');
+  ok('renames: real-income flag moves too', moved.value.realIncomeById[row.id] === true && !(oldId in moved.value.realIncomeById));
+  const after = materialize(base, [], moved.value, {}).find((t) => t.id === row.id)!;
+  ok('renames: moved override is applied', after.category === 'ธุรกิจ/บริการ' && after.isRealIncome === true);
+
+  const again = migrateOverrides(moved.value);
+  ok('renames: second pass is a no-op', !again.changed && again.value === moved.value);
+  const clash = migrateOverrides({ categoryById: { [oldId]: 'เก่า', [row.id]: 'ใหม่' }, realIncomeById: {} });
+  ok('renames: a newer choice on the new id wins', clash.value.categoryById[row.id] === 'ใหม่' && !(oldId in clash.value.categoryById));
+
+  const rules = migrateRules({
+    'อลิชา ทรัพย์สด': { merchant: 'อลิชา ทรัพย์สด', category: 'อาหาร/ร้านค้า' },
+    'พิพัตร์ เหตุทอง': { merchant: 'พิพัตร์ เหตุทอง', transferKind: 'spending' },
+    Grab: { merchant: 'Grab', category: 'เดินทาง/ขนส่ง' },
+  });
+  ok('renames: rule follows a twice-renamed merchant', rules.changed && rules.value['อลิษา ทรัพย์สถิต']?.category === 'อาหาร/ร้านค้า');
+  ok('renames: rule names its new merchant', rules.value['อลิษา ทรัพย์สถิต'].merchant === 'อลิษา ทรัพย์สถิต');
+  ok('renames: two old spellings land on one name', rules.value['พิศลย์ เทศทอง']?.transferKind === 'spending');
+  ok('renames: old rule keys are gone', !('อลิชา ทรัพย์สด' in rules.value) && !('พิพัตร์ เหตุทอง' in rules.value));
+  ok('renames: other rules untouched', rules.value.Grab.category === 'เดินทาง/ขนส่ง');
+  ok('renames: rules second pass is a no-op', !migrateRules(rules.value).changed);
+  const applied = materialize(base, [], { categoryById: {}, realIncomeById: {} }, rules.value);
+  ok('renames: migrated rule recategorizes the rows', applied.filter((t) => t.merchant === 'อลิษา ทรัพย์สถิต').every((t) => t.category === 'อาหาร/ร้านค้า'));
 }
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} passed, ${fail} failed`);
