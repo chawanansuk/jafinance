@@ -5,6 +5,7 @@ import { Trash2, Plus, ArrowRightLeft, Wand2, Info, Download, Upload, RotateCcw,
 import { useData } from '@/components/DataProvider';
 import { SectionTitle, CategoryChip, Money, Skeleton, Notice } from '@/components/ui';
 import { Segmented } from '@/components/Controls';
+import { ReviewBanner } from '@/components/ReviewBanner';
 import { CATEGORIES } from '@/lib/categories';
 import { downloadFile } from '@/lib/io';
 import { formatTHB, formatDate } from '@/lib/format';
@@ -98,6 +99,8 @@ export default function ManagePage() {
   return (
     <div className="space-y-5">
       <h1 className="page-title">จัดการ & กฎ</h1>
+
+      <ReviewBanner />
 
       {/* backup / restore / reset */}
       {/* which statements are still missing — coverage holes silently

@@ -26,6 +26,7 @@ import { adaptiveThreshold } from '@/lib/ocr/extract';
 import { categoryGroup } from '@/lib/categories';
 import { migrateOverrides, migrateRules } from '@/lib/renames';
 import renames from '@/data/renames.json';
+import { unknownMerchants, reviewSummary, quickPickCategories, rulesAsText, UNKNOWN_CATEGORY } from '@/lib/review';
 import {
   median, merchantStats, frequentMerchants, searchMerchants, findPossibleDuplicate,
   amountSteps, quickDates, toISODate, toHHMM,
@@ -891,6 +892,63 @@ console.log('\n── receipt OCR parser ──');
   ok('renames: rules second pass is a no-op', !migrateRules(rules.value).changed);
   const applied = materialize(base, [], { categoryById: {}, realIncomeById: {} }, rules.value);
   ok('renames: migrated rule recategorizes the rows', applied.filter((t) => t.merchant === 'อลิษา ทรัพย์สถิต').every((t) => t.category === 'อาหาร/ร้านค้า'));
+}
+
+// ── review queue: merchants waiting for a category ─────────────────────────
+{
+  const none = { categoryById: {}, realIncomeById: {} };
+  const base = baseTransactions();
+  const list = unknownMerchants(base);
+  const rawUnknown = base.filter((t) => t.direction === 'out' && t.category === UNKNOWN_CATEGORY);
+  ok('review: every unknown outflow row is queued', list.reduce((s, m) => s + m.count, 0) === rawUnknown.length && rawUnknown.length > 0);
+  ok('review: totals add up', Math.abs(list.reduce((s, m) => s + m.total, 0) - rawUnknown.reduce((s, t) => s + t.amount, 0)) < 0.005);
+  ok('review: one entry per merchant', new Set(list.map((m) => m.merchant)).size === list.length);
+  ok('review: biggest spend first', list.every((m, i) => i === 0 || list[i - 1].total >= m.total));
+  ok('review: rows newest first', list.every((m) => m.rows.every((r, i) => i === 0 || m.rows[i - 1].date >= r.date)));
+  ok('review: last = newest row', list.every((m) => m.last === m.rows[0].date));
+  ok('review: no inflow or known rows', list.every((m) => m.rows.every((r) => r.direction === 'out' && r.category === UNKNOWN_CATEGORY)));
+
+  const sum = reviewSummary(base, list);
+  ok('review: summary counts', sum.merchants === list.length && sum.rows === rawUnknown.length);
+  ok('review: share is a sane fraction', sum.share > 0 && sum.share < 0.2);
+  ok('review: empty data → zero share', reviewSummary([], []).share === 0);
+
+  // filing a merchant under a real category empties it from the queue
+  const top = list[0];
+  const rules = { [top.merchant]: { merchant: top.merchant, category: 'ห้าง/ช้อปปิ้ง' } };
+  const after = materialize(base, [], none, rules);
+  const next = unknownMerchants(after, rules, none);
+  ok('review: a categorized merchant leaves the queue', !next.some((m) => m.merchant === top.merchant) && next.length === list.length - 1);
+  ok('review: its rows moved category', after.filter((t) => t.merchant === top.merchant && t.direction === 'out').every((t) => t.category === 'ห้าง/ช้อปปิ้ง'));
+
+  // "leave it as other" is a decision too
+  const keep = { [top.merchant]: { merchant: top.merchant, category: UNKNOWN_CATEGORY } };
+  const kept = unknownMerchants(materialize(base, [], none, keep), keep, none);
+  ok('review: kept-as-other leaves the queue', !kept.some((m) => m.merchant === top.merchant));
+  ok('review: kept-as-other keeps its category', materialize(base, [], none, keep).filter((t) => t.merchant === top.merchant).every((t) => t.category === UNKNOWN_CATEGORY));
+
+  // a transfer-kind-only rule is not a category decision
+  const kindOnly = { [top.merchant]: { merchant: top.merchant, transferKind: 'spending' as const } };
+  ok('review: transfer-kind rule alone stays queued', unknownMerchants(materialize(base, [], none, kindOnly), kindOnly, none).some((m) => m.merchant === top.merchant));
+
+  // a per-row override settles only that row
+  const multi = list.find((m) => m.count > 1)!;
+  const ov = { categoryById: { [multi.rows[0].id]: UNKNOWN_CATEGORY }, realIncomeById: {} };
+  const partial = unknownMerchants(materialize(base, [], ov, {}), {}, ov).find((m) => m.merchant === multi.merchant)!;
+  ok('review: row override settles that row only', partial.count === multi.count - 1 && !partial.rows.some((r) => r.id === multi.rows[0].id));
+
+  const picks = quickPickCategories(base);
+  ok('review: five quick picks', picks.length === 5 && new Set(picks).size === 5);
+  ok('review: quick picks are spending categories', picks.every((c) => ['essential', 'discretionary'].includes(categoryGroup(c))));
+  ok('review: restaurants lead the quick picks', picks[0] === 'อาหาร/ร้านอาหาร');
+  ok('review: quick picks never offer the unknown bucket', !picks.includes(UNKNOWN_CATEGORY));
+
+  ok('review: rules as text', rulesAsText({
+    B: { merchant: 'B', category: 'คาเฟ่/ขนม' },
+    A: { merchant: 'A', category: 'ค่าซักผ้า' },
+    C: { merchant: 'C', transferKind: 'moving' },
+  }) === 'A → ค่าซักผ้า\nB → คาเฟ่/ขนม');
+  ok('review: no rules → empty text', rulesAsText({}) === '');
 }
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} passed, ${fail} failed`);

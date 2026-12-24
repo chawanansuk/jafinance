@@ -8,6 +8,7 @@ import { StatCard, SectionTitle, IncompleteBadge, Notice, Money, CountUp, Catego
 import { MonthSelect, AccountToggle, Segmented, type AccountFilter } from '@/components/Controls';
 import { MonthlyBarChart, CategoryDonut, GroupSplitBar } from '@/components/charts';
 import { Sparkline } from '@/components/Sparkline';
+import { ReviewBanner } from '@/components/ReviewBanner';
 import {
   aggregateByMonth, aggregateByCategory, toSpendingEvents,
 } from '@/lib/analytics';
@@ -197,6 +198,8 @@ export default function Dashboard() {
           ใช้เปรียบเทียบเฉพาะช่วงที่ข้อมูลครบ
         </Notice>
       )}
+
+      <ReviewBanner />
 
       {/* The twelve months need the full measure — squeezed into two thirds the
           bars lose the shape that makes the chart worth looking at. */}
