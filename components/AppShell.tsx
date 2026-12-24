@@ -55,7 +55,9 @@ function StorageAlert() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
+  // /review has no tab of its own — it is reached from, and belongs to, จัดการ
+  const isActive = (href: string) =>
+    href === '/' ? pathname === '/' : pathname.startsWith(href) || (href === '/manage' && pathname.startsWith('/review'));
   // V2 grid: the transactions table earns the extra width; reading pages don't
   const wide = pathname.startsWith('/transactions');
   const container = wide ? 'max-w-wide' : 'max-w-content';

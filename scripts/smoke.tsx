@@ -36,6 +36,7 @@ import BudgetPage from '@/app/budget/page';
 import TransactionsPage from '@/app/transactions/page';
 import InsightsPage from '@/app/insights/page';
 import ManagePage from '@/app/manage/page';
+import ReviewPage from '@/app/review/page';
 
 const router: any = {
   push: () => {}, replace: () => {}, prefetch: () => Promise.resolve(), back: () => {},
@@ -49,6 +50,7 @@ const pages: [string, React.ComponentType, string][] = [
   ['Transactions', TransactionsPage, 'รายการธุรกรรม'],
   ['Insights', InsightsPage, 'อินไซต์'],
   ['Manage', ManagePage, 'จัดการ'],
+  ['Review', ReviewPage, 'ร้านที่รอระบุ'],
 ];
 
 let fail = 0;
